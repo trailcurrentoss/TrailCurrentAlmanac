@@ -1,0 +1,77 @@
+# AI agent configuration (local only — never commit)
+.claude
+.claude/
+.claude.md
+CLAUDE.md
+CLAUDE.MD
+.cursorrules
+.cursor/
+.github/copilot*
+.aider*
+.continue/
+.codeium/
+.tabnine*
+.sourcery.yaml
+
+# ESP-IDF build artifacts
+build/
+build_*/
+
+# Generated configuration (keep sdkconfig.defaults tracked)
+sdkconfig
+sdkconfig.old
+
+# ESP-IDF dependency manager
+dependencies.lock
+managed_components/
+
+# Host preview output
+tools/preview/out/
+
+# IDEs
+.vscode/
+.idea/
+.clangd
+.cache/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Secrets, credentials, and provisioning data — NEVER commit.
+# The real SD-card config lives on the card; only the .example is tracked.
+.env
+.env.*
+*.env
+secrets/
+credentials/
+*.secret
+*_secret.*
+*_secrets.*
+almanac.conf
+wifi_credentials.*
+mqtt_credentials.*
+
+# Certificates and private keys
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+
+# NVS partition images and flashed firmware outside build/
+nvs.bin
+nvs_*.bin
+*.bin
+*.elf
+*.map
+*.hex

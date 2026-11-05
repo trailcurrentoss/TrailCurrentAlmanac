@@ -1,0 +1,34 @@
+# Makerfabs MaTouch ESP32-S3 7.5" E-Ink — sdkconfig defaults.
+#
+# Edit THIS file, never sdkconfig — sdkconfig is a generated artifact.
+#
+# These defaults seed a NEW sdkconfig; they are not re-applied to one that
+# already exists. After changing a value here, regenerate:
+#
+#   rm sdkconfig && idf.py build
+
+CONFIG_IDF_TARGET="esp32s3"
+
+# --- Flash: ESP32-S3R8 module with 16 MB flash. ---
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+
+# --- Custom partitions (partitions.csv in project root). ---
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# --- PSRAM: 8 MB octal. The 96 KB framebuffer lives here. ---
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_BOOT_INIT=y
+CONFIG_SPIRAM_USE_MALLOC=y
+
+# --- Console on the native USB-Serial/JTAG port (the board's only USB-C). ---
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# --- FATFS long file names, for the SD-card config file (coming next). ---
+CONFIG_FATFS_LFN_HEAP=y
+CONFIG_FATFS_MAX_LFN=255
