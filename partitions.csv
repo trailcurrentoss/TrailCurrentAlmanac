@@ -1,6 +1,9 @@
 # MaTouch ESP32-S3 7.5" E-Ink ships with 16 MB flash. 4 MB factory app;
-# the rest is left free for OTA slots later.
-# Name,   Type, SubType, Offset,  Size, Flags
-nvs,      data, nvs,     0x9000,  0x6000,
-phy_init, data, phy,     0xf000,  0x1000,
-factory,  app,  factory, 0x10000, 0x400000,
+# the space after it is left free for OTA slots later.
+# Name,   Type, SubType, Offset,   Size,     Flags
+nvs,      data, nvs,     0x9000,   0x6000,
+phy_init, data, phy,     0xf000,   0x1000,
+factory,  app,  factory, 0x10000,  0x400000,
+# Last campground map from Headwaters (main/map_store.c), in the last 64 KB
+# of flash so it stays out of the way of future OTA slots.
+campmap,  data, 0x40,    0xFF0000, 0x10000,

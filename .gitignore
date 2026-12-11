@@ -75,3 +75,7 @@ nvs_*.bin
 *.elf
 *.map
 *.hex
+
+# FreeCAD backups
+*.FCBak
+*.FCStd1

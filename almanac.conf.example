@@ -1,0 +1,44 @@
+# TrailCurrent Almanac settings
+#
+# Copy this file to the root of a FAT32-formatted microSD card, rename it to
+#
+#     almanac.conf
+#
+# fill in your values, put the card in the Almanac and press its reset
+# button (or power it on). The settings are copied into the board's flash,
+# so after that first boot the card can be removed. See
+# DOCS/CONFIGURATION.md for the full reference.
+#
+# Format:
+#   key = value       one setting per line; spaces around '=' are ignored
+#   # or ;            at the start of a line: a comment
+#   key = "  x  "     double quotes keep leading/trailing spaces
+#   key =             an empty value clears that setting on the device
+# Everything after the '=' is the value, so a password may contain '#'.
+# Settings left out of the file keep whatever the device already has.
+
+# --- WiFi (required) ---------------------------------------------------------
+# The network Headwaters is on. 2.4 GHz only. Leave the password empty for
+# an open network.
+wifi_ssid = MyRigWiFi
+wifi_password = change-me
+
+# --- TrailCurrent broker (required) ------------------------------------------
+# Headwaters' MQTT broker. Use the MQTT_USERNAME / MQTT_PASSWORD from
+# Headwaters' .env. mqtt_host defaults to headwaters.local, Headwaters' fixed
+# mDNS name; set it only to use an IP address or a different name.
+mqtt_host = headwaters.local
+mqtt_port = 8883
+mqtt_username = change-me
+mqtt_password = change-me
+
+# --- Refresh (optional) ------------------------------------------------------
+# Minutes between refreshes, 1-1440. Each refresh wakes the board, fetches
+# fresh readings, redraws the panel (about 20 s) and goes back to deep sleep.
+refresh_minutes = 5
+
+# --- Clock (optional) --------------------------------------------------------
+# Leave empty to use the timezone set in Headwaters. Otherwise an IANA name
+# from the supported list (e.g. America/Denver) or a POSIX TZ string such as
+# MST7MDT,M3.2.0,M11.1.0
+timezone =

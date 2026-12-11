@@ -29,6 +29,23 @@ CONFIG_SPIRAM_USE_MALLOC=y
 # --- Console on the native USB-Serial/JTAG port (the board's only USB-C). ---
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 
-# --- FATFS long file names, for the SD-card config file (coming next). ---
+# --- FATFS long file names: "almanac.conf" is not a valid 8.3 name. ---
 CONFIG_FATFS_LFN_HEAP=y
 CONFIG_FATFS_MAX_LFN=255
+
+# --- MQTT over TLS to Headwaters. ---
+# The TrailCurrent broker uses a self-signed certificate and no CA is stored
+# on the device, matching the other TrailCurrent displays: the TLS layer does
+# not verify the server certificate.
+CONFIG_ESP_TLS_INSECURE=y
+CONFIG_ESP_TLS_SKIP_SERVER_CERT_VERIFY=y
+
+# --- Main task stack. ---
+# app_main runs the whole refresh (SD card, WiFi, TLS, MQTT, rendering); the
+# 3.5 KB default overflows as soon as WiFi starts.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
+# --- Deep sleep between refreshes. ---
+# Skip re-verifying the app image on every wake from deep sleep (it was
+# verified at power-on); shortens each wake.
+CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP=y

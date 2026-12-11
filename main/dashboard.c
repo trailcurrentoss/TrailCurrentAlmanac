@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "campground_map.h"
+#include "campmap.h"
 #include "fonts/fonts.h"
 
 #ifndef M_PI
@@ -15,8 +15,8 @@
 
 #define MAP_X 0
 #define MAP_Y 0
-#define FOOTER_Y CAMPGROUND_MAP_HEIGHT
-#define LEFT_W CAMPGROUND_MAP_WIDTH
+#define FOOTER_Y CAMPMAP_HEIGHT
+#define LEFT_W CAMPMAP_WIDTH
 
 #define DIVIDER_W 3  // between the map and the right-hand panels
 #define RULE_W 2     // between sections on the right
@@ -25,9 +25,10 @@
 #define PAD_X 14                           // left margin inside a section
 
 #define HEADER_H 35
-#define ALERT_Y (HEADER_H + 3)
-#define ALERT_H 29
-#define MID_Y (ALERT_Y + ALERT_H)
+#define MID_Y (HEADER_H + 3)
+// Battery and tanks content is laid out relative to this; it sits a little
+// below MID_Y so the block is centred in the band down to DAYLIGHT_Y.
+#define MID_TOP (MID_Y + 14)
 #define MID_SPLIT_X 469
 #define DAYLIGHT_Y 251
 #define TILES_Y 386
@@ -95,15 +96,6 @@ static void icon_sun(gfx_t *g, int cx, int cy)
     }
 }
 
-static void icon_warning(gfx_t *g, int x, int y, gfx_color_t fg,
-                         gfx_color_t bg)
-{
-    const gfx_point_t tri[] = {{x + 8, y}, {x + 16, y + 15}, {x, y + 15}};
-    gfx_fill_polygon(g, tri, 3, fg);
-    gfx_fill_rect(g, x + 7, y + 5, 2, 5, bg);
-    gfx_fill_rect(g, x + 7, y + 11, 2, 2, bg);
-}
-
 static void icon_pin(gfx_t *g, int cx, int cy, gfx_color_t color,
                      gfx_color_t hole)
 {
@@ -114,32 +106,61 @@ static void icon_pin(gfx_t *g, int cx, int cy, gfx_color_t color,
     gfx_fill_circle(g, cx, cy, 1, hole);
 }
 
+// --- Data-status tags --------------------------------------------------------
+
+// A small rounded tag after a section title, `baseline` being the title's
+// baseline. Red and filled for stale data, black outline for no data.
+// Returns the tag's right edge.
+static int draw_tag(gfx_t *g, int x, int baseline, const char *text,
+                    bool stale)
+{
+    const gfx_font_t *font = &font_sans_bold_11;
+    const int w = gfx_text_width(font, text) + 12;
+    const int h = 17;
+    const int y = baseline - 13;
+    if (stale) {
+        gfx_fill_round_rect(g, x, y, w, h, 4, GFX_RED);
+        gfx_text(g, font, x + 6, y + 13, text, GFX_WHITE);
+    } else {
+        gfx_round_rect(g, x, y, w, h, 4, 1, GFX_BLACK);
+        gfx_text(g, font, x + 6, y + 13, text, GFX_BLACK);
+    }
+    return x + w;
+}
+
+// Tag for a section's status; nothing for fresh data. `with_since` adds the
+// time of the last reading where the section has room for it.
+static void draw_status_tag(gfx_t *g, int x, int baseline,
+                            const dashboard_status_t *st, bool with_since)
+{
+    if (st->state == DASH_NO_DATA) {
+        draw_tag(g, x, baseline, "NO DATA", false);
+    } else if (st->state == DASH_STALE) {
+        char text[48];
+        if (with_since && st->since[0]) {
+            snprintf(text, sizeof(text), "NOT UPDATED · %s", st->since);
+        } else {
+            snprintf(text, sizeof(text), "NOT UPDATED");
+        }
+        draw_tag(g, x, baseline, text, true);
+    }
+}
+
 // --- Sections ----------------------------------------------------------------
 
 static void draw_header(gfx_t *g, const dashboard_model_t *m)
 {
-    gfx_text(g, &font_sans_bold_20, RIGHT_X + PAD_X, 26, m->date, GFX_BLACK);
+    gfx_text(g, &font_sans_bold_20, RIGHT_X + PAD_X, 26,
+             m->date[0] ? m->date : "Almanac", GFX_BLACK);
     const text_run_t runs[] = {
-        {&font_sans_regular_14, "As of "},
-        {&font_sans_bold_14, m->as_of},
-        {&font_sans_regular_14, " · next "},
-        {&font_sans_regular_14, m->next_update},
+        {&font_sans_regular_14, m->status_lead},
+        {&font_sans_bold_14, m->status_bold},
+        {&font_sans_regular_14, m->status_tail},
     };
-    draw_runs_right(g, RIGHT_EDGE, 24, runs, 4, GFX_BLACK);
+    draw_runs_right(g, RIGHT_EDGE, 24, runs, 3,
+                    m->status_problem ? GFX_RED : GFX_BLACK);
     gfx_fill_rect(g, RIGHT_X, HEADER_H, DASHBOARD_WIDTH - RIGHT_X, 3,
                   GFX_BLACK);
-}
-
-static void draw_alert(gfx_t *g, const dashboard_model_t *m)
-{
-    if (m->alert[0] == '\0') {
-        return;
-    }
-    gfx_fill_rect(g, RIGHT_X, ALERT_Y, DASHBOARD_WIDTH - RIGHT_X, ALERT_H,
-                  GFX_RED);
-    icon_warning(g, RIGHT_X + PAD_X, ALERT_Y + 7, GFX_WHITE, GFX_RED);
-    gfx_text(g, &font_sans_bold_16, RIGHT_X + PAD_X + 24, ALERT_Y + 21,
-             m->alert, GFX_WHITE);
 }
 
 static void draw_bar(gfx_t *g, int x, int y, int w, int h, int percent,
@@ -160,38 +181,61 @@ static void draw_bar(gfx_t *g, int x, int y, int w, int h, int percent,
 
 static void draw_battery(gfx_t *g, const dashboard_model_t *m)
 {
+    const dashboard_status_t *st = &m->battery_status;
+    const bool have = st->state != DASH_NO_DATA;
     const int x = RIGHT_X + PAD_X;
-    icon_battery(g, x, MID_Y + 15);
-    gfx_text(g, &font_sans_bold_14, x + 21, MID_Y + 25, "Battery", GFX_BLACK);
+    icon_battery(g, x, MID_TOP + 15);
+    const int title_end = gfx_text(g, &font_sans_bold_14, x + 21, MID_TOP + 25,
+                                   "Battery", GFX_BLACK);
+    draw_status_tag(g, title_end + 8, MID_TOP + 25, st, false);
 
-    char pct[8];
-    snprintf(pct, sizeof(pct), "%d", m->battery_percent);
-    const int after = gfx_text(g, &font_sans_bold_74, x - 2, MID_Y + 102, pct,
-                               GFX_BLACK);
-    gfx_text(g, &font_sans_bold_28, after + 2, MID_Y + 102, "%", GFX_BLACK);
+    if (have) {
+        char pct[8];
+        snprintf(pct, sizeof(pct), "%d", m->battery_percent);
+        const int after = gfx_text(g, &font_sans_bold_74, x - 2, MID_TOP + 102,
+                                   pct, GFX_BLACK);
+        gfx_text(g, &font_sans_bold_28, after + 2, MID_TOP + 102, "%",
+                 GFX_BLACK);
+    } else {
+        gfx_text(g, &font_sans_bold_74, x - 2, MID_TOP + 102, "--", GFX_BLACK);
+    }
 
-    draw_bar(g, x, MID_Y + 127, 170, 22, m->battery_percent, GFX_BLACK);
-    gfx_text(g, &font_sans_regular_14, x, MID_Y + 171, m->battery_detail,
+    draw_bar(g, x, MID_TOP + 127, 170, 22, have ? m->battery_percent : 0,
              GFX_BLACK);
+
+    if (st->state == DASH_STALE) {
+        char text[48];
+        snprintf(text, sizeof(text), "Last reading %s", st->since);
+        gfx_text(g, &font_sans_bold_14, x, MID_TOP + 171, text, GFX_RED);
+    } else {
+        gfx_text(g, &font_sans_regular_14, x, MID_TOP + 171,
+                 have ? m->battery_detail : "No reading yet", GFX_BLACK);
+    }
 }
 
 static void draw_tanks(gfx_t *g, const dashboard_model_t *m)
 {
+    const dashboard_status_t *st = &m->tanks_status;
+    const bool have = st->state != DASH_NO_DATA;
     const int x = MID_SPLIT_X + RULE_W + PAD_X;
-    icon_drop(g, x + 6, MID_Y + 20);
-    gfx_text(g, &font_sans_bold_14, x + 22, MID_Y + 25, "Water Tanks",
-             GFX_BLACK);
+    icon_drop(g, x + 6, MID_TOP + 20);
+    const int title_end = gfx_text(g, &font_sans_bold_14, x + 22, MID_TOP + 25,
+                                   "Water Tanks", GFX_BLACK);
+    draw_status_tag(g, title_end + 8, MID_TOP + 25, st, true);
 
     for (int i = 0; i < DASHBOARD_TANK_COUNT; ++i) {
         const dashboard_tank_t *t = &m->tanks[i];
-        const int cy = MID_Y + 56 + i * 39;
-        const gfx_color_t accent = t->alarm ? GFX_RED : GFX_BLACK;
+        const int cy = MID_TOP + 56 + i * 39;
         gfx_text(g, &font_sans_regular_15, x, cy + 5, t->label, GFX_BLACK);
-        draw_bar(g, 537, cy - 13, 190, 27, t->percent, accent);
+        draw_bar(g, 537, cy - 13, 190, 27, have ? t->percent : 0, GFX_BLACK);
         char value[8];
-        snprintf(value, sizeof(value), "%d%%", t->percent);
+        if (have) {
+            snprintf(value, sizeof(value), "%d%%", t->percent);
+        } else {
+            snprintf(value, sizeof(value), "--");
+        }
         gfx_text_right(g, &font_sans_bold_20, RIGHT_EDGE, cy + 7, value,
-                       accent);
+                       GFX_BLACK);
     }
 }
 
@@ -202,12 +246,10 @@ static void draw_daylight(gfx_t *g, const dashboard_model_t *m)
     icon_sun(g, x + 7, top + 19);
     gfx_text(g, &font_sans_bold_14, x + 21, top + 24, "Daylight", GFX_BLACK);
 
-    char solar[32];
-    snprintf(solar, sizeof(solar), " · %s", m->solar_today);
     const text_run_t runs[] = {
-        {&font_sans_regular_14, "Sunset in "},
-        {&font_sans_bold_14, m->sunset_in},
-        {&font_sans_regular_14, solar},
+        {&font_sans_regular_14, m->daylight_lead},
+        {&font_sans_bold_14, m->daylight_bold},
+        {&font_sans_regular_14, m->daylight_tail},
     };
     draw_runs_right(g, RIGHT_EDGE, top + 24, runs, 3, GFX_BLACK);
 
@@ -231,7 +273,8 @@ static void draw_daylight(gfx_t *g, const dashboard_model_t *m)
         prev_y = py;
     }
 
-    if (m->sun_progress >= 0.0f && m->sun_progress <= 1.0f) {
+    if (m->daylight_known && m->sun_progress >= 0.0f &&
+        m->sun_progress <= 1.0f) {
         const float t = m->sun_progress;
         const int sx = arc_x0 + (int)lroundf(t * (arc_x1 - arc_x0));
         const int sy = horizon - (int)lroundf(arc_h * sinf((float)M_PI * t));
@@ -253,42 +296,65 @@ static void draw_tiles(gfx_t *g, const dashboard_model_t *m)
                           GFX_BLACK);
         }
         const dashboard_tile_t *t = &m->tiles[i];
+        const bool have = t->status.state != DASH_NO_DATA;
         const int x = x0 + 13;
         gfx_text(g, &font_sans_regular_13, x, top + 23, t->label, GFX_BLACK);
         const int after =
-            gfx_text(g, &font_sans_bold_28, x - 1, top + 59, t->value,
-                     GFX_BLACK);
-        if (t->unit[0]) {
+            gfx_text(g, &font_sans_bold_28, x - 1, top + 59,
+                     have ? t->value : "--", GFX_BLACK);
+        if (have && t->unit[0]) {
             gfx_text(g, &font_sans_bold_18, after + 4, top + 59, t->unit,
                      GFX_BLACK);
         }
-        gfx_text(g, &font_sans_regular_12, x, top + 81, t->detail, GFX_BLACK);
+        if (t->status.state == DASH_STALE) {
+            char text[48];
+            snprintf(text, sizeof(text), "Not updated · %s", t->status.since);
+            gfx_text(g, &font_sans_bold_12, x, top + 81, text, GFX_RED);
+        } else {
+            gfx_text(g, &font_sans_regular_12, x, top + 81,
+                     have ? t->detail : "No reading yet", GFX_BLACK);
+        }
     }
 }
 
 static void draw_footer(gfx_t *g, const dashboard_model_t *m)
 {
+    const dashboard_status_t *st = &m->location_status;
     gfx_fill_rect(g, 0, FOOTER_Y, LEFT_W, DASHBOARD_HEIGHT - FOOTER_Y,
                   GFX_BLACK);
     icon_pin(g, 22, FOOTER_Y + 16, GFX_RED, GFX_BLACK);
-    gfx_text(g, &font_sans_regular_13, 36, FOOTER_Y + 25, m->place,
-             GFX_WHITE);
+    gfx_text(g, &font_sans_regular_13, 36, FOOTER_Y + 25,
+             m->place[0] ? m->place : "Location", GFX_WHITE);
+
+    if (st->state == DASH_NO_DATA) {
+        gfx_text(g, &font_mono_bold_17, 14, FOOTER_Y + 47, "Position unknown",
+                 GFX_WHITE);
+        gfx_text(g, &font_sans_bold_12, 14, FOOTER_Y + 67,
+                 "No GPS reading yet", GFX_YELLOW);
+        return;
+    }
     gfx_text(g, &font_mono_bold_17, 14, FOOTER_Y + 47, m->coordinates,
              GFX_WHITE);
-    gfx_text(g, &font_sans_regular_12, 14, FOOTER_Y + 67, m->position_detail,
-             GFX_WHITE);
+    if (st->state == DASH_STALE) {
+        char text[48];
+        snprintf(text, sizeof(text), "Not updated · %s", st->since);
+        gfx_text(g, &font_sans_bold_12, 14, FOOTER_Y + 67, text, GFX_YELLOW);
+    } else {
+        gfx_text(g, &font_sans_regular_12, 14, FOOTER_Y + 67,
+                 m->position_detail, GFX_WHITE);
+    }
 }
 
 void dashboard_render(gfx_t *g, const dashboard_model_t *m)
 {
     gfx_clear(g, GFX_WHITE);
 
-    campground_map_draw(g, MAP_X, MAP_Y, m->site_label);
+    campmap_draw(g, MAP_X, MAP_Y, m->map_view, m->map, m->have_position,
+                 m->latitude, m->longitude);
     draw_footer(g, m);
     gfx_fill_rect(g, LEFT_W, 0, DIVIDER_W, DASHBOARD_HEIGHT, GFX_BLACK);
 
     draw_header(g, m);
-    draw_alert(g, m);
     draw_battery(g, m);
     gfx_fill_rect(g, MID_SPLIT_X, MID_Y, RULE_W, DAYLIGHT_Y - MID_Y,
                   GFX_BLACK);
@@ -299,44 +365,4 @@ void dashboard_render(gfx_t *g, const dashboard_model_t *m)
     gfx_fill_rect(g, RIGHT_X, TILES_Y, DASHBOARD_WIDTH - RIGHT_X, RULE_W,
                   GFX_BLACK);
     draw_tiles(g, m);
-}
-
-// --- Demo data ---------------------------------------------------------------
-
-#define COPY(dst, src) snprintf((dst), sizeof(dst), "%s", (src))
-
-void dashboard_model_demo(dashboard_model_t *m)
-{
-    memset(m, 0, sizeof(*m));
-    COPY(m->date, "Thu, Nov 5");
-    COPY(m->as_of, "14:30");
-    COPY(m->next_update, "14:45");
-    COPY(m->alert, "Rear Hatch Open · Black Tank 82%");
-
-    m->battery_percent = 87;
-    COPY(m->battery_detail, "Charging · full ~16:10");
-
-    static const dashboard_tank_t tanks[DASHBOARD_TANK_COUNT] = {
-        {"Fresh", 72, false},
-        {"Grey", 41, false},
-        {"Black", 82, true},
-    };
-    memcpy(m->tanks, tanks, sizeof(tanks));
-
-    COPY(m->sunset_in, "2h 22m");
-    COPY(m->solar_today, "1.84 kWh so far");
-    m->sun_progress = 0.77f;
-
-    static const dashboard_tile_t tiles[DASHBOARD_TILE_COUNT] = {
-        {"Inside", "71°F", "", "Heat to 70°F"},
-        {"Outside", "58°F", "", "44% RH inside"},
-        {"Air", "Good", "", "CO₂ under 1000"},
-        {"Load · 15 min", "~190", "W", "Lights 3 on"},
-    };
-    memcpy(m->tiles, tiles, sizeof(tiles));
-
-    COPY(m->place, "Cottonwood Bend · Site 27");
-    COPY(m->site_label, "Site 27");
-    COPY(m->coordinates, "39.74° N, 104.99° W");
-    COPY(m->position_detail, "6,412 ft · Tilted right 1.8°");
 }
