@@ -254,17 +254,21 @@ static void draw_tanks(gfx_t *g, const dashboard_model_t *m)
     for (int i = 0; i < DASHBOARD_TANK_COUNT; ++i) {
         const dashboard_tank_t *t = &m->tanks[i];
         const int cy = baseline + 30 + i * 33;
-        gfx_text(g, &font_sans_regular_14, x, cy + 5, t->label, GFX_BLACK);
-        draw_bar(g, x + 56, cy - 12, 160, 24, have ? t->percent : 0,
-                 GFX_BLACK);
+        // A low tank is a warning, not a fault: yellow fill, black text
+        // (yellow text is too faint on white).
+        // Empty fresh / full waste: label and value go red (an empty bar has
+        // nothing to colour).
+        const gfx_color_t fill = have && t->warn ? GFX_YELLOW : GFX_BLACK;
+        const gfx_color_t text = have && t->alert ? GFX_RED : GFX_BLACK;
+        gfx_text(g, &font_sans_regular_14, x, cy + 5, t->label, text);
+        draw_bar(g, x + 56, cy - 12, 160, 24, have ? t->percent : 0, fill);
         char value[8];
         if (have) {
             snprintf(value, sizeof(value), "%d%%", t->percent);
         } else {
             snprintf(value, sizeof(value), "--");
         }
-        gfx_text_right(g, &font_sans_bold_18, LEFT_EDGE, cy + 6, value,
-                       GFX_BLACK);
+        gfx_text_right(g, &font_sans_bold_18, LEFT_EDGE, cy + 6, value, text);
     }
 }
 

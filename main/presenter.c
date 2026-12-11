@@ -207,6 +207,12 @@ static void build_battery(const readings_t *r, const presenter_context_t *ctx,
     }
 }
 
+// Reservoir reports in 25 % steps (0, 25, 50, 75, 100). Fresh water warns
+// at its last reading before empty and alerts when empty; grey and black
+// warn at 75 % and alert when full.
+#define FRESH_LOW_PERCENT 25
+#define WASTE_HIGH_PERCENT 75
+
 static int clamp_percent(int v)
 {
     return v < 0 ? 0 : (v > 100 ? 100 : v);
@@ -222,6 +228,12 @@ static void build_tanks(const readings_t *r, const presenter_context_t *ctx,
     m->tanks[0].percent = clamp_percent(r->fresh);
     m->tanks[1].percent = clamp_percent(r->grey);
     m->tanks[2].percent = clamp_percent(r->black);
+    m->tanks[0].warn = m->tanks[0].percent <= FRESH_LOW_PERCENT;
+    m->tanks[0].alert = m->tanks[0].percent == 0;
+    for (int i = 1; i <= 2; ++i) {
+        m->tanks[i].warn = m->tanks[i].percent >= WASTE_HIGH_PERCENT;
+        m->tanks[i].alert = m->tanks[i].percent == 100;
+    }
 }
 
 // --- Daylight ----------------------------------------------------------------

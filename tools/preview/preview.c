@@ -77,9 +77,9 @@ static void fill_readings(readings_t *r, int64_t at, uint32_t cycle)
     r->battery_watts = 120;
     r->solar_watts = 310;
     snprintf(r->charge_type, sizeof(r->charge_type), "bulk");
-    r->fresh = 72;
-    r->grey = 41;
-    r->black = 18;
+    r->fresh = 25;
+    r->grey = 75;
+    r->black = 100;
     r->temp_f = 70.6f;
     r->humidity = 44.2f;
     r->eco2_ppm = 640;

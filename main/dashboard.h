@@ -42,6 +42,8 @@ typedef struct {
 typedef struct {
     char label[16];  // "Fresh"
     int percent;     // 0..100; ignored when the tank section has no data
+    bool warn;       // nearly empty (fresh) or nearly full: yellow bar
+    bool alert;      // empty (fresh) or full: label and value in red
 } dashboard_tank_t;
 
 typedef struct {

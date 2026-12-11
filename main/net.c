@@ -24,6 +24,12 @@ static const char *TAG = "net";
 #define WIFI_TIMEOUT_MS 20000
 #define BROKER_TIMEOUT_MS 15000
 
+// Torrent and Switchback each send one status frame per module (8 channels)
+// every 33 ms, so the first device message of a fetch is followed within a
+// frame period by every other module's. Listen this long after it so the
+// Devices count is not cut short when it is the last group to arrive.
+#define DEVICES_SETTLE_MS 200
+
 #define BIT_GOT_IP BIT0
 #define BIT_MQTT_UP BIT1
 #define BIT_MQTT_FAILED BIT2
@@ -39,6 +45,7 @@ static uint32_t s_groups;
 static bool s_time_seen;
 static bool s_map_seen;
 static net_result_t *s_out;
+static int64_t s_devices_first_us;  // first light/relay this fetch, 0 = none
 
 // Reassembly of the campground map, which is larger than esp-mqtt's 1 KB
 // receive buffer and so arrives in fragments.
@@ -222,6 +229,8 @@ static void parse_light(int id, const cJSON *doc, uint32_t *reporting,
         r->lights_on = 0;
         r->relays_reporting = 0;
         r->relays_on = 0;
+        __atomic_store_n(&s_devices_first_us, esp_timer_get_time(),
+                         __ATOMIC_RELAXED);
     }
     const uint32_t bit = 1u << (id - 1);
     *reporting |= bit;
@@ -428,6 +437,19 @@ static int64_t ms_since(int64_t start_us)
     return (esp_timer_get_time() - start_us) / 1000;
 }
 
+// How much longer to listen so every Torrent and Switchback has reported;
+// 0 when no device message has arrived or the settle time has passed.
+static int64_t devices_settle_left_ms(void)
+{
+    const int64_t first =
+        __atomic_load_n(&s_devices_first_us, __ATOMIC_RELAXED);
+    if (first == 0) {
+        return 0;
+    }
+    const int64_t left = DEVICES_SETTLE_MS - ms_since(first);
+    return left > 0 ? left : 0;
+}
+
 static void collect(const almanac_config_t *cfg, uint32_t wait_for,
                     bool wait_for_time, bool wait_for_map, net_result_t *out)
 {
@@ -482,6 +504,11 @@ static void collect(const almanac_config_t *cfg, uint32_t wait_for,
         const bool map_ok =
             !wait_for_map || __atomic_load_n(&s_map_seen, __ATOMIC_RELAXED);
         if ((got & wait_for) == wait_for && time_ok && map_ok) {
+            const int64_t settle = devices_settle_left_ms();
+            if (settle > 0) {
+                vTaskDelay(pdMS_TO_TICKS(settle) + 1);
+                continue;
+            }
             ESP_LOGI(TAG, "all expected readings in after %lld ms",
                      ms_since(start));
             break;
@@ -522,6 +549,7 @@ void net_fetch(const almanac_config_t *cfg, readings_t *r, uint32_t cycle,
     s_time_seen = false;
     s_map_seen = false;
     s_map_total = -1;
+    s_devices_first_us = 0;
     s_out = out;
 
     const int64_t t0 = esp_timer_get_time();
