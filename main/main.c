@@ -52,7 +52,7 @@ _Static_assert(DASHBOARD_WIDTH == EPD_WIDTH && DASHBOARD_HEIGHT == EPD_HEIGHT,
 // loop that keeps the radio and panel busy.
 #define MIN_SLEEP_SECONDS 30
 
-#define RTC_MAGIC 0x414c4d32u  // "ALM2"; change when rtc_state_t changes
+#define RTC_MAGIC 0x414c4d33u  // "ALM3"; change when rtc_state_t changes
 
 typedef struct {
     uint32_t magic;

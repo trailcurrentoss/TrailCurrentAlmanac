@@ -206,6 +206,33 @@ static void parse_energy(const cJSON *doc)
     }
 }
 
+// One Torrent channel (local/lights/<id>/status) or Switchback relay
+// (local/relays/<id>/status). Both count towards the Devices tile.
+static void parse_light(int id, const cJSON *doc, uint32_t *reporting,
+                        uint32_t *on)
+{
+    readings_t *r = s_readings;
+    double state;
+    if (id < 1 || id > RD_LIGHT_COUNT || !get_number(doc, "state", &state)) {
+        return;
+    }
+    // Start the count afresh on the first light or relay of each fetch.
+    if (r->seen[RD_LIGHTS].cycle != s_cycle) {
+        r->lights_reporting = 0;
+        r->lights_on = 0;
+        r->relays_reporting = 0;
+        r->relays_on = 0;
+    }
+    const uint32_t bit = 1u << (id - 1);
+    *reporting |= bit;
+    if (state > 0) {
+        *on |= bit;
+    } else {
+        *on &= ~bit;
+    }
+    mark(RD_LIGHTS);
+}
+
 static void parse_message(const char *topic, const cJSON *doc)
 {
     readings_t *r = s_readings;
@@ -252,22 +279,11 @@ static void parse_message(const char *topic, const cJSON *doc)
             mark(RD_LEVEL);
         }
     } else if (strncmp(topic, "local/lights/", 13) == 0) {
-        const int id = atoi(topic + 13);
-        if (id >= 1 && id <= RD_LIGHT_COUNT && get_number(doc, "state", &a)) {
-            const uint32_t bit = 1u << (id - 1);
-            // Start the count afresh on the first light of each fetch.
-            if (r->seen[RD_LIGHTS].cycle != s_cycle) {
-                r->lights_reporting = 0;
-                r->lights_on = 0;
-            }
-            r->lights_reporting |= bit;
-            if (a > 0) {
-                r->lights_on |= bit;
-            } else {
-                r->lights_on &= ~bit;
-            }
-            mark(RD_LIGHTS);
-        }
+        parse_light(atoi(topic + 13), doc, &r->lights_reporting,
+                    &r->lights_on);
+    } else if (strncmp(topic, "local/relays/", 13) == 0) {
+        parse_light(atoi(topic + 13), doc, &r->relays_reporting,
+                    &r->relays_on);
     } else if (strcmp(topic, "local/gps/time") == 0) {
         double y, mo, d, h, mi, s;
         if (get_number(doc, "year", &y) && get_number(doc, "month", &mo) &&
@@ -297,7 +313,8 @@ static const char *const TOPICS[] = {
     "local/airquality/temphumid", "local/airquality/status",
     "local/gps/latlon",           "local/gps/alt",
     "local/gps/time",             "local/level/tilt",
-    "local/lights/+/status",      "os/timezone/current",
+    "local/lights/+/status",      "local/relays/+/status",
+    "os/timezone/current",
 };
 
 // Collect fragments of the map message. Returns true if the event belonged

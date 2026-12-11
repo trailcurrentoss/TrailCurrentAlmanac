@@ -18,7 +18,7 @@ typedef enum {
     RD_AIR,         // local/airquality/status
     RD_GPS,         // local/gps/latlon (+ local/gps/alt)
     RD_LEVEL,       // local/level/tilt
-    RD_LIGHTS,      // local/lights/<n>/status
+    RD_LIGHTS,      // local/lights/<n>/status + local/relays/<n>/status
     RD_GROUP_COUNT
 } readings_group_t;
 
@@ -77,9 +77,13 @@ typedef struct {
     float pitch;
     float roll;
 
-    // RD_LIGHTS: bit n = light n+1
+    // RD_LIGHTS. Headwaters keeps Torrent channels (local/lights/<n>) and
+    // Switchback relays (local/relays/<n>) in one list; the Devices tile
+    // counts both. bit n = channel n+1 on each topic family.
     uint32_t lights_reporting;
     uint32_t lights_on;
+    uint32_t relays_reporting;
+    uint32_t relays_on;
 } readings_t;
 
 // Add `delta` seconds to every "received at" timestamp. Used when the clock

@@ -174,7 +174,7 @@ back to sleep.
 
 ## Campground map
 
-The left panel shows a map of the campground you're at, built from
+The map panel, top right, shows the campground you're at, built from
 OpenStreetMap data. Headwaters does the work:
 
 1. The offline map bundle installed on Headwaters includes
@@ -258,7 +258,7 @@ Set `timezone` to a POSIX string in that case. The list lives in
 | Water tanks | `local/water/status` | `fresh`, `grey`, `black` | Reservoir |
 | Inside tile | `local/airquality/temphumid` | `tempInF`, `humidity` | Borealis |
 | Air tile | `local/airquality/status` | `eco2_ppm` (Good < 800, Fair < 1500, else Poor) | Borealis |
-| Lights tile | `local/lights/+/status` | `state` | Torrent |
+| Devices tile | `local/lights/+/status`, `local/relays/+/status` | `state` (Torrent channels and Switchback relays counted together, as Headwaters does) | Torrent, Switchback |
 | Location footer, Daylight | `local/gps/latlon`, `local/gps/alt` | `latitude`, `longitude`, `altitudeFeet` | Milepost / Bearing |
 | Location footer | `local/level/tilt` | `front_back`, `side_to_side` | Plateau |
 | Clock | `local/gps/time` | `year` … `second` (UTC) | Milepost / Bearing |

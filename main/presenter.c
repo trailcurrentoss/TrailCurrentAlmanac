@@ -346,13 +346,15 @@ static void build_tiles(const readings_t *r, const presenter_context_t *ctx,
     snprintf(air->detail, sizeof(air->detail), "CO₂ %d ppm", r->eco2_ppm);
 
     dashboard_tile_t *lights = &m->tiles[2];
-    COPY(lights->label, "Lights");
+    COPY(lights->label, "Devices");
     group_status(r, RD_LIGHTS, ctx, &lights->status);
     snprintf(lights->value, sizeof(lights->value), "%d",
-             __builtin_popcount(r->lights_on));
+             __builtin_popcount(r->lights_on) +
+                 __builtin_popcount(r->relays_on));
     COPY(lights->unit, "on");
     snprintf(lights->detail, sizeof(lights->detail), "of %d reporting",
-             __builtin_popcount(r->lights_reporting));
+             __builtin_popcount(r->lights_reporting) +
+                 __builtin_popcount(r->relays_reporting));
 
     // Loads = solar in minus net battery flow (positive = charging), the same
     // derivation the Headwaters energy screen uses. Without solar, fall back

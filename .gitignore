@@ -79,3 +79,6 @@ nvs_*.bin
 # FreeCAD backups
 *.FCBak
 *.FCStd1
+
+# Scratch renders and other throwaway files
+tmp/

@@ -82,7 +82,7 @@ typedef struct {
 
     dashboard_tile_t tiles[DASHBOARD_TILE_COUNT];
 
-    // Campground map (left panel). `map` is only used for
+    // Campground map (top right). `map` is only used for
     // CAMPMAP_VIEW_MAP; the position drives the "you are here" pin.
     campmap_view_t map_view;
     const campmap_t *map;

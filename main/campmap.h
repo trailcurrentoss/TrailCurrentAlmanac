@@ -31,8 +31,8 @@
 
 #include "gfx.h"
 
-#define CAMPMAP_WIDTH 268
-#define CAMPMAP_HEIGHT 405
+#define CAMPMAP_WIDTH 497
+#define CAMPMAP_HEIGHT 336
 #define CAMPMAP_MAX_BYTES (32 * 1024)
 
 typedef enum {
