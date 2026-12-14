@@ -30,12 +30,17 @@ static const char *TAG = "net";
 // Devices count is not cut short when it is the last group to arrive.
 #define DEVICES_SETTLE_MS 200
 
+// How long to wait for the AP to be told we are leaving before deep sleep.
+#define WIFI_LEAVE_TIMEOUT_MS 500
+
 #define BIT_GOT_IP BIT0
 #define BIT_MQTT_UP BIT1
 #define BIT_MQTT_FAILED BIT2
 #define BIT_DATA BIT3
+#define BIT_WIFI_LEFT BIT4
 
 static EventGroupHandle_t s_events;
+static volatile bool s_wifi_leaving;  // wifi_stop() is disconnecting on purpose
 
 // Written by the MQTT task while net_fetch() waits; read only after the
 // client has been stopped (or via the atomics for the early-exit check).
@@ -72,6 +77,10 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id,
                  c->channel, s_out->wifi_rssi);
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         const wifi_event_sta_disconnected_t *d = data;
+        if (s_wifi_leaving) {
+            xEventGroupSetBits(s_events, BIT_WIFI_LEFT);
+            return;
+        }
         ESP_LOGW(TAG, "WiFi disconnected (reason %d, RSSI %d), retrying",
                  d->reason, d->rssi);
         if (s_out->wifi_disconnects < UINT8_MAX) {
@@ -128,13 +137,28 @@ static esp_netif_t *wifi_start(const almanac_config_t *cfg)
     return netif;
 }
 
-// Stop handling WiFi events. The radio is left as it is: deep sleep, which
-// always follows, powers it down. esp_wifi_disconnect()/esp_wifi_stop() are
-// not called here.
+// Leave the network properly and switch the radio off before deep sleep.
+//
+// Deep sleep alone cuts the radio without telling the AP, which then keeps
+// the station listed as associated (and dozing in power save) for several
+// minutes. The next wake comes within that time, and its scans for the AP
+// come back empty (WIFI_REASON_NO_AP_FOUND) until the AP drops the stale
+// entry -- often for the whole WiFi timeout, so the refresh shows Offline.
+// Disconnecting sends a deauthentication, so the AP forgets the station now.
+// Stopping WiFi also ends any connect attempt still running after a failed
+// join, so the radio is not left scanning through the panel refresh.
 static void wifi_stop(void)
 {
+    s_wifi_leaving = true;
+    xEventGroupClearBits(s_events, BIT_WIFI_LEFT);
+    if (esp_wifi_disconnect() == ESP_OK && s_out->wifi_associated) {
+        xEventGroupWaitBits(s_events, BIT_WIFI_LEFT, pdFALSE, pdFALSE,
+                            pdMS_TO_TICKS(WIFI_LEAVE_TIMEOUT_MS));
+    }
+    esp_wifi_stop();
     esp_event_handler_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_event);
     esp_event_handler_unregister(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event);
+    s_wifi_leaving = false;
 }
 
 // --- Message parsing ---------------------------------------------------------
