@@ -311,6 +311,9 @@ void app_main(void)
         static net_result_t net;
         net_fetch(&cfg, &s_rtc.readings, s_rtc.cycle, wait_for, wait_for_time,
                   wait_for_map, &net);
+        step("scan: %u APs in %lu ms, target ch %u rssi %d",
+             net.scan_aps, (unsigned long)net.scan_ms, net.scan_target_ch,
+             net.scan_target_rssi);
         step("wifi: %lu ms, %s, %u disc, reason %u, rssi %d",
              (unsigned long)net.wifi_ms, net.wifi_associated ? "assoc" : "no assoc",
              net.wifi_disconnects, net.wifi_last_reason, net.wifi_rssi);

@@ -30,6 +30,12 @@ typedef struct {
     bool wifi_associated;
     int8_t wifi_rssi;
     uint32_t wifi_ms;  // start of WiFi to got-IP, or to giving up
+    // Diagnostic scan before connecting: APs heard, and the configured AP's
+    // RSSI (0 = not heard) and channel.
+    uint16_t scan_aps;
+    int8_t scan_target_rssi;
+    uint8_t scan_target_ch;
+    uint32_t scan_ms;
     // local/gps/time: UTC as unix seconds, and esp_timer_get_time() when it
     // arrived, so the caller can correct for the time since.
     bool gps_time_valid;
