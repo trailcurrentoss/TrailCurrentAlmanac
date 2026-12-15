@@ -38,7 +38,6 @@ static const char *TAG = "net";
 #define BIT_MQTT_FAILED BIT2
 #define BIT_DATA BIT3
 #define BIT_WIFI_LEFT BIT4
-#define BIT_STA_STARTED BIT5
 
 static EventGroupHandle_t s_events;
 static volatile bool s_wifi_leaving;  // wifi_stop() is disconnecting on purpose
@@ -66,8 +65,7 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id,
 {
     (void)arg;
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
-        // net_fetch() runs a diagnostic scan first, then connects.
-        xEventGroupSetBits(s_events, BIT_STA_STARTED);
+        esp_wifi_connect();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
         const wifi_event_sta_connected_t *c = data;
         wifi_ap_record_t ap;
@@ -137,46 +135,6 @@ static esp_netif_t *wifi_start(const almanac_config_t *cfg)
     ESP_LOGI(TAG, "joining WiFi \"%s\" as %s", cfg->wifi_ssid, hostname);
     ESP_ERROR_CHECK(esp_wifi_start());
     return netif;
-}
-
-// Diagnostic: one explicit all-channel scan before connecting, recording how
-// many APs the radio heard and whether the configured one was among them.
-// Some connect scans end in WIFI_REASON_NO_AP_FOUND with the AP a few feet
-// away; this tells apart "radio heard nothing" from "heard everything but
-// this AP".
-#define SCAN_LOG_MAX 20
-static void wifi_diag_scan(const almanac_config_t *cfg)
-{
-    static wifi_ap_record_t recs[SCAN_LOG_MAX];
-    const wifi_scan_config_t sc = {
-        .show_hidden = true,
-        .scan_type = WIFI_SCAN_TYPE_ACTIVE,
-    };
-    const int64_t t0 = esp_timer_get_time();
-    const esp_err_t err = esp_wifi_scan_start(&sc, true);
-    s_out->scan_ms = (uint32_t)((esp_timer_get_time() - t0) / 1000);
-    uint16_t total = 0;
-    esp_wifi_scan_get_ap_num(&total);
-    uint16_t n = SCAN_LOG_MAX;
-    if (esp_wifi_scan_get_ap_records(&n, recs) != ESP_OK) {
-        n = 0;
-    }
-    s_out->scan_aps = total;
-    ESP_LOGI(TAG, "diag scan: %s, %u APs in %lu ms", esp_err_to_name(err),
-             total, (unsigned long)s_out->scan_ms);
-    for (uint16_t i = 0; i < n; ++i) {
-        const bool target =
-            strcmp((const char *)recs[i].ssid, cfg->wifi_ssid) == 0;
-        ESP_LOGI(TAG, "  ch %2u %4d dBm %02x:%02x:%02x:%02x:%02x:%02x %s%s",
-                 recs[i].primary, recs[i].rssi, recs[i].bssid[0],
-                 recs[i].bssid[1], recs[i].bssid[2], recs[i].bssid[3],
-                 recs[i].bssid[4], recs[i].bssid[5], (const char *)recs[i].ssid,
-                 target ? "  <== configured" : "");
-        if (target && s_out->scan_target_rssi == 0) {
-            s_out->scan_target_rssi = recs[i].rssi;
-            s_out->scan_target_ch = recs[i].primary;
-        }
-    }
 }
 
 // Leave the network properly and switch the radio off before deep sleep.
@@ -620,12 +578,6 @@ void net_fetch(const almanac_config_t *cfg, readings_t *r, uint32_t cycle,
 
     const int64_t t0 = esp_timer_get_time();
     wifi_start(cfg);
-    if (xEventGroupWaitBits(s_events, BIT_STA_STARTED, pdFALSE, pdFALSE,
-                            pdMS_TO_TICKS(2000)) &
-        BIT_STA_STARTED) {
-        wifi_diag_scan(cfg);
-    }
-    esp_wifi_connect();
     const EventBits_t bits = xEventGroupWaitBits(
         s_events, BIT_GOT_IP, pdFALSE, pdFALSE, pdMS_TO_TICKS(WIFI_TIMEOUT_MS));
     out->wifi_ms = (uint32_t)ms_since(t0);

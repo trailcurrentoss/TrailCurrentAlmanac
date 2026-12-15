@@ -5,20 +5,16 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "board.h"
 #include "conf_file.h"
-#include "driver/sdmmc_host.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
-#include "esp_vfs_fat.h"
 #include "nvs.h"
-#include "sdmmc_cmd.h"
+#include "sdcard.h"
 #include "timezones.h"
 
 static const char *TAG = "config";
 
 #define NVS_NAMESPACE "almanac"
-#define SD_MOUNT_POINT "/sdcard"
 #define CONFIG_FILE_MAX 4096
 
 typedef enum { SETTING_STRING, SETTING_U16 } setting_type_t;
@@ -267,40 +263,13 @@ static config_sd_result_t import_file(void)
 
 config_sd_result_t config_import_sd(void)
 {
-    sdmmc_host_t host = SDMMC_HOST_DEFAULT();
-    host.max_freq_khz = SDMMC_FREQ_DEFAULT;
-
-    sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
-    slot.width = 1;
-    slot.clk = BOARD_SD_CLK;
-    slot.cmd = BOARD_SD_CMD;
-    slot.d0 = BOARD_SD_D0;
-    // Only D0 is wired. The ESP32-S3 defaults for D1-D7 are real GPIOs
-    // (D4-D7 are the octal PSRAM pins), so mark them unused explicitly.
-    slot.d1 = GPIO_NUM_NC;
-    slot.d2 = GPIO_NUM_NC;
-    slot.d3 = GPIO_NUM_NC;
-    slot.d4 = GPIO_NUM_NC;
-    slot.d5 = GPIO_NUM_NC;
-    slot.d6 = GPIO_NUM_NC;
-    slot.d7 = GPIO_NUM_NC;
-    slot.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
-
-    const esp_vfs_fat_sdmmc_mount_config_t mount = {
-        .format_if_mount_failed = false,
-        .max_files = 2,
-        .allocation_unit_size = 0,
-    };
-
-    sdmmc_card_t *card = NULL;
-    const esp_err_t err =
-        esp_vfs_fat_sdmmc_mount(SD_MOUNT_POINT, &host, &slot, &mount, &card);
+    const esp_err_t err = sdcard_mount();
     if (err != ESP_OK) {
         ESP_LOGI(TAG, "no SD card (%s); using NVS settings",
                  esp_err_to_name(err));
         return CONFIG_SD_NO_CARD;
     }
     const config_sd_result_t result = import_file();
-    esp_vfs_fat_sdcard_unmount(SD_MOUNT_POINT, card);
+    sdcard_unmount();
     return result;
 }

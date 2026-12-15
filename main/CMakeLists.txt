@@ -13,9 +13,10 @@ idf_component_register(
         "dashboard.c"
         "campmap.c"
         "map_store.c"
+        "sdcard.c"
         ${FONT_SRCS}
     INCLUDE_DIRS "."
     PRIV_REQUIRES
-        esp_driver_spi esp_driver_gpio esp_driver_sdmmc esp_timer
+        esp_driver_spi esp_driver_gpio esp_driver_sdmmc esp_driver_usb_serial_jtag esp_timer
         nvs_flash fatfs sdmmc esp_wifi esp_netif esp_event mqtt json
 )

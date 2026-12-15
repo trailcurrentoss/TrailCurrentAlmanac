@@ -26,6 +26,7 @@
 #include "campmap.h"
 #include "config.h"
 #include "dashboard.h"
+#include "driver/usb_serial_jtag.h"
 #include "epd.h"
 #include "esp_attr.h"
 #include "esp_err.h"
@@ -41,6 +42,7 @@
 #include "nvs_flash.h"
 #include "presenter.h"
 #include "readings.h"
+#include "sdcard.h"
 #include "timezones.h"
 
 static const char *TAG = "almanac";
@@ -67,14 +69,18 @@ typedef struct {
 RTC_DATA_ATTR static rtc_state_t s_rtc;
 
 // A short log of each refresh, kept in RTC memory that survives deep sleep
-// and crash/watchdog resets. The next wake prints it, so a refresh can be
-// diagnosed even when its own USB log was lost.
-#define TRACE_MAGIC 0x54524331u  // "TRC1"
-#define TRACE_LINES 24
+// and crash/watchdog/brownout resets. The next wake prints it, so a refresh
+// can be diagnosed even when its own USB log was lost. Each refresh's lines
+// are also appended to the log on the SD card just before deep sleep; a
+// refresh that never got that far is written at the next boot instead.
+#define TRACE_MAGIC 0x54524332u  // "TRC2"; change when trace_t changes
+#define TRACE_LINES 32
 #define TRACE_LEN 64
 typedef struct {
     uint32_t magic;
     uint32_t count;
+    uint32_t refresh_start;  // index of this refresh's first line
+    bool logged;             // this refresh's lines are on the SD card
     char line[TRACE_LINES][TRACE_LEN];
 } trace_t;
 RTC_NOINIT_ATTR static trace_t s_trace;
@@ -85,6 +91,8 @@ static void step(const char *fmt, ...)
     if (s_trace.magic != TRACE_MAGIC) {
         s_trace.magic = TRACE_MAGIC;
         s_trace.count = 0;
+        s_trace.refresh_start = 0;
+        s_trace.logged = false;
     }
     char text[TRACE_LEN - 10];
     va_list ap;
@@ -111,6 +119,54 @@ static void trace_report(void)
     } else {
         s_trace.magic = TRACE_MAGIC;
         s_trace.count = 0;
+        s_trace.refresh_start = 0;
+        s_trace.logged = true;  // nothing to write
+    }
+}
+
+// Append the current refresh's trace lines to the SD card log.
+static void trace_write_sd(const char *what)
+{
+    const uint32_t n = s_trace.count;
+    uint32_t first = s_trace.refresh_start;
+    if (first > n || n - first > TRACE_LINES) {
+        first = n > TRACE_LINES ? n - TRACE_LINES : 0;  // overwritten
+    }
+    const char *lines[TRACE_LINES];
+    size_t count = 0;
+    for (uint32_t i = first; i < n; ++i) {
+        lines[count++] = s_trace.line[i % TRACE_LINES];
+    }
+
+    char when[40];
+    const time_t now = time(NULL);
+    if (now >= PRESENTER_CLOCK_VALID_AFTER) {
+        struct tm tm;
+        localtime_r(&now, &tm);
+        strftime(when, sizeof(when), "%Y-%m-%d %H:%M:%S %Z", &tm);
+    } else {
+        strlcpy(when, "clock not set", sizeof(when));
+    }
+    char header[120];
+    snprintf(header, sizeof(header), "=== refresh %lu, %s: %s",
+             (unsigned long)s_rtc.cycle, when, what);
+    if (sdcard_log_append(header, lines, count)) {
+        s_trace.logged = true;
+    }
+}
+
+// On a power-on or reset with a computer on the USB port, print the end of
+// the SD card log, so recent refreshes (including ones on battery) can be
+// read by plugging in and pressing reset. The port re-enumerates at every
+// reset and anything printed before the host reopens it is lost, so wait
+// first. The connection check assumes a host until it has seen none for a
+// few ticks, which the wait also covers.
+#define USB_HOST_WAIT_MS 2500
+static void print_log_if_usb_host(void)
+{
+    vTaskDelay(pdMS_TO_TICKS(USB_HOST_WAIT_MS));
+    if (usb_serial_jtag_is_connected()) {
+        sdcard_log_print_tail(6 * 1024);
     }
 }
 
@@ -246,6 +302,7 @@ static void show(const dashboard_model_t *model)
 static void deep_sleep(void)
 {
     step("deep sleep");
+    trace_write_sd("finished");
     fflush(stdout);
     vTaskDelay(pdMS_TO_TICKS(100));
     esp_deep_sleep_start();
@@ -259,8 +316,22 @@ void app_main(void)
         memset(&s_rtc, 0, sizeof(s_rtc));
         s_rtc.magic = RTC_MAGIC;
     }
-    s_rtc.cycle++;
     trace_report();
+    // A refresh that crashed, browned out or lost power before deep sleep
+    // never wrote its lines to the card; this boot's reset reason says why.
+    if (!s_trace.logged && s_trace.count > s_trace.refresh_start) {
+        char what[64];
+        snprintf(what, sizeof(what),
+                 "DID NOT FINISH (next boot's reset reason %d)",
+                 (int)esp_reset_reason());
+        trace_write_sd(what);
+    }
+    s_rtc.cycle++;
+    s_trace.refresh_start = s_trace.count;
+    s_trace.logged = false;
+    if (!timer_wake) {
+        print_log_if_usb_host();
+    }
     step("=== boot: %s, reset reason %d",
          timer_wake ? "timer wake" : "reset", (int)esp_reset_reason());
     ESP_LOGI(TAG, "TrailCurrent Almanac: refresh %lu (%s)",
@@ -311,9 +382,6 @@ void app_main(void)
         static net_result_t net;
         net_fetch(&cfg, &s_rtc.readings, s_rtc.cycle, wait_for, wait_for_time,
                   wait_for_map, &net);
-        step("scan: %u APs in %lu ms, target ch %u rssi %d",
-             net.scan_aps, (unsigned long)net.scan_ms, net.scan_target_ch,
-             net.scan_target_rssi);
         step("wifi: %lu ms, %s, %u disc, reason %u, rssi %d",
              (unsigned long)net.wifi_ms, net.wifi_associated ? "assoc" : "no assoc",
              net.wifi_disconnects, net.wifi_last_reason, net.wifi_rssi);
